@@ -294,7 +294,10 @@ function mostrarInfoExtra() {
     const item = estoqueLocal.find(i => i.id == itemId);
     const display = document.getElementById('display-atual');
     if (item && display) {
-        display.innerText = `${Number(item.quantidade).toFixed(3)} kg (${formatarKgEmGramas(item.quantidade)}) | ${item.qtd_unidades || 0} un`;
+        const peso = Number(item.quantidade) > 0
+            ? `${Number(item.quantidade).toFixed(3)} kg (${formatarKgEmGramas(item.quantidade)})`
+            : 'Peso não informado';
+        display.innerText = `${peso} | ${item.qtd_unidades || 0} un`;
     } else if (display) {
         display.innerText = '-';
     }
@@ -312,9 +315,11 @@ function calcularPesoAutomatico() {
     const unSaida = Number(document.getElementById('qtd-unidades-saida').value);
     const inputPeso = document.getElementById('qtd');
 
-    if (item && unSaida > 0 && item.qtd_unidades > 0) {
+    if (item && unSaida > 0 && item.qtd_unidades > 0 && Number(item.quantidade) > 0) {
         const pesoUnitario = item.quantidade / item.qtd_unidades;
         inputPeso.value = (unSaida * pesoUnitario).toFixed(3);
+    } else if (item && unSaida > 0 && Number(item.quantidade) <= 0) {
+        inputPeso.value = '';
     }
 }
 
@@ -330,10 +335,15 @@ function adicionarItemNaLista() {
     // NOVO: Validação contra estoque negativo
     const itemNoEstoque = estoqueLocal.find(i => i.id == itemId);
 
-    if (!qtdInput || qtdInput <= 0) { alert("Quantidade inválida."); return; }
+    if ((!qtdInput || qtdInput <= 0) && (!unSaida || unSaida <= 0)) { alert("Informe peso ou quantidade de unidades."); return; }
 
-    if (itemNoEstoque && qtdInput > itemNoEstoque.quantidade) {
+    if (itemNoEstoque && qtdInput > 0 && qtdInput > itemNoEstoque.quantidade) {
         alert(`❌ Erro: Estoque insuficiente!\nO item ${itemNome} possui apenas ${itemNoEstoque.quantidade.toFixed(3)}kg disponíveis.`);
+        return;
+    }
+
+    if (itemNoEstoque && qtdInput <= 0 && unSaida > 0 && unSaida > itemNoEstoque.qtd_unidades) {
+        alert(`❌ Erro: Estoque insuficiente em unidades!\nO item ${itemNome} possui apenas ${itemNoEstoque.qtd_unidades || 0} unidades disponíveis.`);
         return;
     }
 
@@ -348,7 +358,10 @@ function adicionarItemNaLista() {
     const listaUl = document.getElementById('lista-temporaria-itens');
     const li = document.createElement('li');
     li.style = "display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid #eee; background: #fff; margin-bottom: 4px; border-radius: 5px;";
-    li.innerHTML = `<span><b>${itemNome}</b> (Lote: ${lote}) - ${qtdInput}kg (${formatarKgEmGramas(qtdInput)})</span> 
+    const resumo = qtdInput > 0
+        ? `${qtdInput}kg (${formatarKgEmGramas(qtdInput)})${unSaida > 0 ? ` | ${unSaida} un` : ''}`
+        : `${unSaida} unidade${unSaida === 1 ? '' : 's'} (peso não informado)`;
+    li.innerHTML = `<span><b>${itemNome}</b> (Lote: ${lote}) - ${resumo}</span>
                     <button onclick="removerDaListaTemporaria(this, '${itemId}')" style="background:#ef4444; color:white; border:none; padding:2px 8px; border-radius:4px; cursor:pointer;">X</button>`;
     listaUl.appendChild(li);
     
@@ -417,13 +430,13 @@ async function adicionarNovoEstoque() {
     const quantidade = document.getElementById('add-qtd').value;
     const validade = document.getElementById('add-validade').value;
 
-    if (!item || !quantidade) { alert("Preencha o nome e o peso!"); return; }
+    if (!item || (!quantidade && !qtd_unidades)) { alert("Preencha o nome e pelo menos peso ou unidades!"); return; }
 
     try {
         const res = await fetch(`${API_URL}/estoque/manual`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ item, lote, quantidade, qtd_unidades, validade })
+            body: JSON.stringify({ item, lote, quantidade: quantidade || 0, qtd_unidades: qtd_unidades || 0, validade })
         });
         if (res.ok) { 
             alert("✅ Adicionado com sucesso!");
@@ -436,37 +449,120 @@ async function adicionarNovoEstoque() {
     } catch (e) { alert("Erro ao salvar."); }
 }
 
+function dividirLinhaCSV(linha, delimitador = ';') {
+    const valores = [];
+    let atual = '';
+    let dentroDeAspas = false;
+
+    for (let i = 0; i < linha.length; i++) {
+        const caractere = linha[i];
+        if (caractere === '"') {
+            if (dentroDeAspas && linha[i + 1] === '"') {
+                atual += '"';
+                i++;
+            } else {
+                dentroDeAspas = !dentroDeAspas;
+            }
+        } else if (caractere === delimitador && !dentroDeAspas) {
+            valores.push(atual.trim());
+            atual = '';
+        } else {
+            atual += caractere;
+        }
+    }
+    valores.push(atual.trim());
+    return valores;
+}
+
+function lerCsvEstoque(conteudo) {
+    const linhas = conteudo.replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n').filter(linha => linha.trim() !== '');
+    const cabecalhoValido = colunas => (colunas.includes('Produto') || colunas.includes('Nome do Produto'))
+        && colunas.includes('Lote')
+        && (colunas.includes('Quantidade')
+            || colunas.includes('Quantidade Disponível em Kg')
+            || colunas.includes('Quantidade Disponível'));
+    let indiceCabecalho = linhas.findIndex(linha => cabecalhoValido(dividirLinhaCSV(linha, ';').map(coluna => coluna.trim())));
+
+    if (indiceCabecalho < 0) {
+        indiceCabecalho = linhas.findIndex(linha => cabecalhoValido(dividirLinhaCSV(linha, ',').map(coluna => coluna.trim())));
+        if (indiceCabecalho < 0) throw new Error('Cabeçalho da planilha não reconhecido.');
+    }
+
+    const usaVirgula = indiceCabecalho >= 0 && linhas[indiceCabecalho].includes(',') && !linhas[indiceCabecalho].includes(';');
+    const delimitador = usaVirgula ? ',' : ';';
+    const cabecalhos = dividirLinhaCSV(linhas[indiceCabecalho], delimitador).map(cabecalho => cabecalho.replace(/^"|"$/g, '').trim());
+
+    return linhas.slice(indiceCabecalho + 1).map(linha => {
+        const valores = dividirLinhaCSV(linha, delimitador);
+        const registro = {};
+        cabecalhos.forEach((cabecalho, indice) => {
+            registro[cabecalho] = valores[indice]?.trim() || '';
+        });
+        const nomeProduto = registro.Produto || registro['Nome do Produto'] || registro.item || '';
+        if (!nomeProduto || !registro.Lote || registro['Situação Produto'] === 'INDISPONÍVEL') return null;
+        const temQuantidadeKg = Object.prototype.hasOwnProperty.call(registro, 'Quantidade Disponível em Kg')
+            || Object.prototype.hasOwnProperty.call(registro, 'Quantidade Disponível')
+            || Object.prototype.hasOwnProperty.call(registro, 'Quantidade kg')
+            || Object.prototype.hasOwnProperty.call(registro, 'Quantidade (kg)');
+        const unidades = Number(String(registro['Quantidade de Unidades'] ?? registro.Quantidade).replace(/[^\d]/g, '')) || 0;
+        const pesoKg = temQuantidadeKg
+            ? (registro['Quantidade Disponível em Kg'] ?? registro['Quantidade Disponível'] ?? registro['Quantidade kg'] ?? registro['Quantidade (kg)'] ?? '')
+            : '';
+
+        return {
+            item: nomeProduto,
+            lote: registro.Lote,
+            validade: registro.Validade || '-',
+            quantidade: temQuantidadeKg ? pesoKg : '',
+            qtd_unidades: temQuantidadeKg ? (Number(registro['Quantidade de Unidades']?.replace(/[^\d]/g, '')) || 0) : unidades
+        };
+    }).filter(Boolean);
+}
+
+async function enviarImportacaoEstoque(dados) {
+    const res = await fetch(`${API_URL}/estoque/importar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dados })
+    });
+    if (res.ok) {
+        alert("✅ Importação concluída!");
+        carregarTabelaConferencia();
+    } else {
+        const erro = await res.json().catch(() => ({}));
+        alert("Erro ao processar dados no servidor." + (erro.error ? ` ${erro.error}` : ''));
+    }
+}
+
 async function processarExcel(event) {
     const file = event.target.files[0];
     if (!file) return;
 
-    showLoading('Lendo planilha...');
+    showLoading(file.name.toLowerCase().endsWith('.csv') ? 'Lendo arquivo CSV...' : 'Lendo planilha...');
     const reader = new FileReader();
     reader.onload = async (e) => {
         try {
-            const data = new Uint8Array(e.target.result);
-            const workbook = XLSX.read(data, { type: 'array' });
-            const planilha = workbook.Sheets[workbook.SheetNames[0]];
-            const dados = XLSX.utils.sheet_to_json(planilha);
-            const res = await fetch(`${API_URL}/estoque/importar`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ dados })
-            });
-            if (res.ok) {
-                alert("✅ Importação concluída!");
-                carregarTabelaConferencia();
+            let dados;
+            if (file.name.toLowerCase().endsWith('.csv')) {
+                dados = lerCsvEstoque(String(e.target.result));
             } else {
-                alert("Erro ao processar dados no servidor.");
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+                const planilha = workbook.Sheets[workbook.SheetNames[0]];
+                dados = XLSX.utils.sheet_to_json(planilha, { defval: '' });
             }
-        } catch (err) { alert("Erro ao processar a planilha."); }
+            if (!dados.length) throw new Error('Nenhum registro válido encontrado.');
+            await enviarImportacaoEstoque(dados);
+        } catch (err) { alert(err.message || "Erro ao processar a planilha."); }
         finally { hideLoading(); }
     };
     reader.onerror = () => {
         hideLoading();
         alert("Não foi possível ler a planilha.");
     };
-    reader.readAsArrayBuffer(file);
+
+    if (file.name.toLowerCase().endsWith('.csv')) reader.readAsText(file, 'UTF-8');
+    else reader.readAsArrayBuffer(file);
 }
 
 async function carregarListasFluxo() {
@@ -506,10 +602,10 @@ async function carregarTabelaConferencia() {
             <td style="padding:12px"><b>${i.item}</b></td>
             <td>${i.lote}</td>
             <td>${i.qtd_unidades}</td>
-            <td>${Number(i.quantidade).toFixed(3)}kg</td>
+            <td>${Number(i.quantidade) > 0 ? `${Number(i.quantidade).toFixed(3)}kg` : 'Não informado'}</td>
             <td>${i.validade || '-'}</td>
             <td style="text-align:center">
-                <button class="btn-edit" onclick="editarEstoqueManual(${i.id}, ${i.quantidade}, ${i.qtd_unidades})"><i class="fas fa-edit"></i></button>
+                <button class="btn-edit" onclick="editarEstoqueManual(${i.id}, ${Number(i.quantidade) || 0}, ${i.qtd_unidades})"><i class="fas fa-edit"></i></button>
                 <button onclick="removerItemPorId(${i.id})" style="background:#ef4444; color:white; border:none; padding:5px 8px; border-radius:4px; cursor:pointer"><i class="fas fa-trash"></i></button>
             </td>
         </tr>`).join('');

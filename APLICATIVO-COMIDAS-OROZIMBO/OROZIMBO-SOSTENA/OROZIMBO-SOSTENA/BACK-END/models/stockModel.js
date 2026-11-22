@@ -18,7 +18,7 @@ export const createStockTable = async () => {
 };
 
 export const getAllStock = async () => {
-  const res = await pool.query('SELECT * FROM estoque WHERE quantidade > 0 ORDER BY item ASC');
+  const res = await pool.query('SELECT * FROM estoque WHERE quantidade > 0 OR qtd_unidades > 0 ORDER BY item ASC');
   return res.rows;
 };
 
