@@ -1,19 +1,18 @@
 services:
   - type: web
     name: cozinha-zimbao-backend
-    env: node
+    runtime: node
     plan: free
-    repo: https://github.com/LUCASPZ77/COZINHA-ZIMBAO-ONLINE
+    repo: https://github.com/orozimbocozinha-coder/SISTEMA-DA-COZINHA.git
     branch: main
-    buildCommand: cd APLICATIVO-COMIDAS-OROZIMBO/OROZIMBO-SOSTENA/OROZIMBO-SOSTENA/BACK-END && npm install
-    startCommand: cd APLICATIVO-COMIDAS-OROZIMBO/OROZIMBO-SOSTENA/OROZIMBO-SOSTENA/BACK-END && node server.js
+    rootDir: APLICATIVO-COMIDAS-OROZIMBO/OROZIMBO-SOSTENA/OROZIMBO-SOSTENA/BACK-END
+    buildCommand: npm install
+    startCommand: npm start
     envVars:
       - key: DATABASE_URL
-        value: ""
-        secure: true
+        sync: false
       - key: JWT_SECRET
-        value: ""
-        secure: true
+        generateValue: true
       - key: JWT_EXPIRATION
         value: "8h"
       - key: NODE_ENV

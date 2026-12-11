@@ -47,7 +47,7 @@ Aplicação web para gestão de estoque escolar e controle de baixa de alimentos
 
 - Node.js
 - Express
-- SQLite via better-sqlite3
+- PostgreSQL via `pg`
 - JWT para autenticação
 - CORS
 - bcryptjs
@@ -55,15 +55,16 @@ Aplicação web para gestão de estoque escolar e controle de baixa de alimentos
 ## Como executar
 
 1. Entre na pasta BACK-END
-2. Instale as dependências:
+2. Configure `DATABASE_URL` no arquivo `.env` local com uma conexão PostgreSQL de desenvolvimento. Não use a URL de produção.
+3. Instale as dependências:
    ```bash
    npm install
    ```
-3. Inicie o servidor:
+4. Inicie o servidor:
    ```bash
    npm start
    ```
-4. Acesse o app no navegador em:
+5. Acesse o app no navegador em:
    ```text
    http://localhost:3000
    ```
@@ -71,4 +72,5 @@ Aplicação web para gestão de estoque escolar e controle de baixa de alimentos
 ## Observações
 
 - O backend foi estruturado para manter compatibilidade com o frontend antigo.
-- O sistema usa SQLite para persistir dados de usuários, estoque e logs.
+- Em produção, configure `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRATION` e `NODE_ENV` no provedor de hospedagem, nunca no Git.
+- O backend cria as tabelas PostgreSQL necessárias ao iniciar.

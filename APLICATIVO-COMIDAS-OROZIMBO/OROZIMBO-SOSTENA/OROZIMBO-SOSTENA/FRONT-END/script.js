@@ -1,4 +1,4 @@
-const API_URL = ['localhost', '127.0.0.1'].includes(location.hostname) ? location.origin : 'https://cozinha-zimbao-online.onrender.com';
+const API_URL = location.origin;
 let usuarioLogado = null;
 let estoqueLocal = []; 
 let itensParaBaixa = []; 
